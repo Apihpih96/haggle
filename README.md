@@ -8,9 +8,9 @@ Built for the Gnome Tavern Hackathon, entirely from an Android phone (Termux + g
 
 ## Live on Onyx
 
-- Realm: `gno.land/r/g1l2t7u8yewq2vjctsn6xmud7vptgklh808zcl4l/haggle/v4`
-- Market page: https://gnoweb.onyx.testnets.gno.land/r/g1l2t7u8yewq2vjctsn6xmud7vptgklh808zcl4l/haggle/v4
-- Earlier versions, kept for history: `.../haggle` (v0), `.../haggle/v2` and `.../haggle/v3`
+- Realm: `gno.land/r/g1l2t7u8yewq2vjctsn6xmud7vptgklh808zcl4l/haggle/v5`
+- Market page: https://gnoweb.onyx.testnets.gno.land/r/g1l2t7u8yewq2vjctsn6xmud7vptgklh808zcl4l/haggle/v5
+- Earlier versions, kept for history: `.../haggle` (v0), `.../haggle/v2`, `.../haggle/v3` and `.../haggle/v4`
 
 ## How a haggle works
 
@@ -43,12 +43,12 @@ The seller received 900 ugnot and the buyer got 100 ugnot back in the same trans
 
 Events: `Listed`, `Deal`, `NoDeal`, `Cancelled`.
 
-Limits: a listing takes at most 20 negotiations, the market page shows the newest 20 listings, and a listing page shows its newest 5 negotiations. Totals are kept as running counters, so the page costs the same however busy the market gets. Prices are in ugnot (1 GNOT = 1,000,000 ugnot).
+Limits: each buyer gets 3 tries per listing (so nobody can probe the floor endlessly or lock a listing alone), a listing takes at most 100 negotiations, the market page shows the newest 20 listings, and a listing page shows its newest 5 negotiations. Totals are kept as running counters, so the page costs the same however busy the market gets. Prices are in ugnot (1 GNOT = 1,000,000 ugnot).
 
 ## Try it with gnokey
 
 ```
-REALM=gno.land/r/g1l2t7u8yewq2vjctsn6xmud7vptgklh808zcl4l/haggle/v4
+REALM=gno.land/r/g1l2t7u8yewq2vjctsn6xmud7vptgklh808zcl4l/haggle/v5
 RPC=https://rpc.onyx.testnets.gno.land:443
 
 # seller lists a bike: floor 800, opening ask 1200, drops 100 a round
@@ -67,7 +67,7 @@ cd haggle
 gno test -v .
 ```
 
-Six tests cover a deal, a no-deal refund, a cancel, the empty market page, bad input (markdown in names, huge amounts, self-haggling, missing coins, wrong caller), and limits (paging with 25 listings, the 20-negotiation cap per listing).
+Six tests cover a deal, a no-deal refund, a cancel, the empty market page, bad input (markdown in names, huge amounts, self-haggling, missing coins, wrong caller), and limits (paging with 25 listings, the 3-try cap per buyer).
 
 ## Why Gno
 

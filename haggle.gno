@@ -23,7 +23,8 @@ const (
 	denom     = "ugnot"
 	maxRounds = 10
 	maxAmount = 1_000_000_000_000_000 // 1 billion GNOT; keeps round math far from int64 overflow
-	maxTalks  = 20                    // negotiations per listing; bounds storage and limits floor probing
+	maxTalks  = 100                   // negotiations per listing; bounds storage
+	maxTries  = 3                     // negotiations per buyer per listing; limits floor probing
 	pageSize  = 20                    // listings shown on the market page
 	showTalks = 5                     // newest negotiations shown on a listing page
 )
@@ -118,6 +119,15 @@ func Haggle(cur realm, id int, openingBid, bidStep int64) string {
 	}
 	if len(l.Talks) >= maxTalks {
 		panic("this listing has had too many negotiations")
+	}
+	tries := 0
+	for _, old := range l.Talks {
+		if old.Buyer == buyer {
+			tries++
+		}
+	}
+	if tries >= maxTries {
+		panic("you've already haggled " + strconv.Itoa(maxTries) + " times for this listing")
 	}
 	sent := unsafe.OriginSend()
 	ceiling := sent.AmountOf(denom)

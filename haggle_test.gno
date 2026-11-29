@@ -12,6 +12,8 @@ var (
 	buyer  = address("g14ch5q26mhx3jk5cxl88t278nper264ces4m8nt")
 )
 
+const pkgPath = "gno.land/r/g1l2t7u8yewq2vjctsn6xmud7vptgklh808zcl4l/haggle/v5"
+
 func reset() {
 	listings = nil
 	openCount, dealCount, tradeVolume = 0, 0, 0
@@ -27,7 +29,7 @@ func TestDeal(cur realm, t *testing.T) {
 
 	testing.SetRealm(testing.NewUserRealm(buyer))
 	testing.SetOriginSend(chain.NewCoins(chain.NewCoin("ugnot", 900)))
-	testing.IssueCoins(chain.PackageAddress("gno.land/r/g1l2t7u8yewq2vjctsn6xmud7vptgklh808zcl4l/haggle/v4"), chain.NewCoins(chain.NewCoin("ugnot", 900)))
+	testing.IssueCoins(chain.PackageAddress(pkgPath), chain.NewCoins(chain.NewCoin("ugnot", 900)))
 	res := Haggle(cross(cur), 1, 500, 100)
 	if !strings.HasPrefix(res, "deal at ") {
 		t.Fatalf("expected a deal, got %q", res)
@@ -59,7 +61,7 @@ func TestNoDeal(cur realm, t *testing.T) {
 
 	testing.SetRealm(testing.NewUserRealm(buyer))
 	testing.SetOriginSend(chain.NewCoins(chain.NewCoin("ugnot", 1500)))
-	testing.IssueCoins(chain.PackageAddress("gno.land/r/g1l2t7u8yewq2vjctsn6xmud7vptgklh808zcl4l/haggle/v4"), chain.NewCoins(chain.NewCoin("ugnot", 1500)))
+	testing.IssueCoins(chain.PackageAddress(pkgPath), chain.NewCoins(chain.NewCoin("ugnot", 1500)))
 	res := Haggle(cross(cur), 1, 1000, 100)
 	if !strings.HasPrefix(res, "no deal") {
 		t.Fatalf("expected no deal, got %q", res)
@@ -123,7 +125,7 @@ func mustPanic(t *testing.T, name string, f func()) {
 	}
 }
 
-func TestPagingAndTalkCap(cur realm, t *testing.T) {
+func TestPagingAndTryCap(cur realm, t *testing.T) {
 	reset()
 	testing.SetRealm(testing.NewUserRealm(seller))
 	for i := 0; i < 25; i++ {
@@ -134,24 +136,39 @@ func TestPagingAndTalkCap(cur realm, t *testing.T) {
 		strings.Contains(home, "| Item 5 |") || !strings.Contains(home, "Showing the newest 20") {
 		t.Fatalf("bad paging:\n%s", home)
 	}
-	testing.SetRealm(testing.NewUserRealm(buyer))
-	for i := 0; i < maxTalks; i++ {
+	// many buyers haggle (and fail) on listing 1
+	for i := 0; i < 8; i++ {
+		b := testing.NewUserRealm(address("g1" + strings.Repeat(string(rune('a'+i)), 38)))
+		testing.SetRealm(b)
 		testing.SetOriginSend(chain.NewCoins(chain.NewCoin("ugnot", 1500)))
-		testing.IssueCoins(chain.PackageAddress("gno.land/r/g1l2t7u8yewq2vjctsn6xmud7vptgklh808zcl4l/haggle/v4"), chain.NewCoins(chain.NewCoin("ugnot", 1500)))
+		testing.IssueCoins(chain.PackageAddress(pkgPath), chain.NewCoins(chain.NewCoin("ugnot", 1500)))
 		Haggle(cross(cur), 1, 1000, 100)
 	}
 	page := Render("1")
-	if !strings.Contains(page, "15 older negotiations not shown") || !strings.Contains(page, "## Negotiation 20") ||
-		strings.Contains(page, "## Negotiation 15\n") {
+	if !strings.Contains(page, "3 older negotiations not shown") || !strings.Contains(page, "## Negotiation 8") ||
+		strings.Contains(page, "## Negotiation 3\n") {
 		t.Fatalf("bad listing paging:\n%s", page)
 	}
-	mustPanic(t, "talk cap", func() {
+	// one buyer gets maxTries attempts per listing, then is stopped
+	testing.SetRealm(testing.NewUserRealm(buyer))
+	for i := 0; i < maxTries; i++ {
 		testing.SetOriginSend(chain.NewCoins(chain.NewCoin("ugnot", 1500)))
-		Haggle(cross(cur), 1, 1000, 100)
+		testing.IssueCoins(chain.PackageAddress(pkgPath), chain.NewCoins(chain.NewCoin("ugnot", 1500)))
+		Haggle(cross(cur), 3, 1000, 100)
+	}
+	mustPanic(t, "try cap", func() {
+		testing.SetOriginSend(chain.NewCoins(chain.NewCoin("ugnot", 1500)))
+		Haggle(cross(cur), 3, 1000, 100)
 	})
+	// that buyer can still haggle on a different listing
+	testing.SetOriginSend(chain.NewCoins(chain.NewCoin("ugnot", 2500)))
+	testing.IssueCoins(chain.PackageAddress(pkgPath), chain.NewCoins(chain.NewCoin("ugnot", 2500)))
+	if res := Haggle(cross(cur), 4, 2000, 100); !strings.HasPrefix(res, "deal at ") {
+		t.Fatalf("other listing should still work, got %q", res)
+	}
 	testing.SetRealm(testing.NewUserRealm(seller))
 	Cancel(cross(cur), 2)
-	if !strings.Contains(Render(""), "**24** open") {
+	if !strings.Contains(Render(""), "**23** open") {
 		t.Fatalf("open count should drop after cancel")
 	}
 }
