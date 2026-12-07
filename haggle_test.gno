@@ -12,17 +12,18 @@ var (
 	buyer  = address("g14ch5q26mhx3jk5cxl88t278nper264ces4m8nt")
 )
 
-const pkgPath = "gno.land/r/g1l2t7u8yewq2vjctsn6xmud7vptgklh808zcl4l/haggle/v5"
+const pkgPath = "gno.land/r/g1l2t7u8yewq2vjctsn6xmud7vptgklh808zcl4l/haggle/v6"
 
 func reset() {
 	listings = nil
 	openCount, dealCount, tradeVolume = 0, 0, 0
+	bestCut, bestCutID, fastRounds, fastID = 0, 0, 0, 0
 }
 
 func TestDeal(cur realm, t *testing.T) {
 	reset()
 	testing.SetRealm(testing.NewUserRealm(seller))
-	id := ListItem(cross(cur), "Old guitar", 700, 1000, 50)
+	id := ListItem(cross(cur), "Old guitar", 700, 1000, 50, "steady")
 	if id != 1 {
 		t.Fatalf("want id 1, got %d", id)
 	}
@@ -30,7 +31,7 @@ func TestDeal(cur realm, t *testing.T) {
 	testing.SetRealm(testing.NewUserRealm(buyer))
 	testing.SetOriginSend(chain.NewCoins(chain.NewCoin("ugnot", 900)))
 	testing.IssueCoins(chain.PackageAddress(pkgPath), chain.NewCoins(chain.NewCoin("ugnot", 900)))
-	res := Haggle(cross(cur), 1, 500, 100)
+	res := Haggle(cross(cur), 1, 500, 100, "steady")
 	if !strings.HasPrefix(res, "deal at ") {
 		t.Fatalf("expected a deal, got %q", res)
 	}
@@ -57,12 +58,12 @@ func TestDeal(cur realm, t *testing.T) {
 func TestNoDeal(cur realm, t *testing.T) {
 	reset()
 	testing.SetRealm(testing.NewUserRealm(seller))
-	ListItem(cross(cur), "Rare card", 2000, 3000, 100)
+	ListItem(cross(cur), "Rare card", 2000, 3000, 100, "steady")
 
 	testing.SetRealm(testing.NewUserRealm(buyer))
 	testing.SetOriginSend(chain.NewCoins(chain.NewCoin("ugnot", 1500)))
 	testing.IssueCoins(chain.PackageAddress(pkgPath), chain.NewCoins(chain.NewCoin("ugnot", 1500)))
-	res := Haggle(cross(cur), 1, 1000, 100)
+	res := Haggle(cross(cur), 1, 1000, 100, "steady")
 	if !strings.HasPrefix(res, "no deal") {
 		t.Fatalf("expected no deal, got %q", res)
 	}
@@ -84,7 +85,7 @@ func TestRenderEmpty(t *testing.T) {
 func TestCancel(cur realm, t *testing.T) {
 	reset()
 	testing.SetRealm(testing.NewUserRealm(seller))
-	ListItem(cross(cur), "Old lamp", 100, 200, 10)
+	ListItem(cross(cur), "Old lamp", 100, 200, 10, "steady")
 	Cancel(cross(cur), 1)
 	if listings[0].Status != Cancelled {
 		t.Fatalf("listing should be cancelled")
@@ -97,23 +98,23 @@ func TestCancel(cur realm, t *testing.T) {
 func TestBadInput(cur realm, t *testing.T) {
 	reset()
 	testing.SetRealm(testing.NewUserRealm(seller))
-	mustPanic(t, "markdown in name", func() { ListItem(cross(cur), "bike | [x](y)", 100, 200, 10) })
-	mustPanic(t, "newline in name", func() { ListItem(cross(cur), "bike\n# hi", 100, 200, 10) })
-	mustPanic(t, "huge step", func() { ListItem(cross(cur), "bike", 100, 200, 9_000_000_000_000_000_000) })
-	mustPanic(t, "ask below floor", func() { ListItem(cross(cur), "bike", 300, 200, 10) })
-	ListItem(cross(cur), "Old bike", 100, 200, 10)
+	mustPanic(t, "markdown in name", func() { ListItem(cross(cur), "bike | [x](y)", 100, 200, 10, "steady") })
+	mustPanic(t, "newline in name", func() { ListItem(cross(cur), "bike\n# hi", 100, 200, 10, "steady") })
+	mustPanic(t, "huge step", func() { ListItem(cross(cur), "bike", 100, 200, 9_000_000_000_000_000_000, "steady") })
+	mustPanic(t, "ask below floor", func() { ListItem(cross(cur), "bike", 300, 200, 10, "steady") })
+	ListItem(cross(cur), "Old bike", 100, 200, 10, "steady")
 	mustPanic(t, "self haggle", func() {
 		testing.SetOriginSend(chain.NewCoins(chain.NewCoin("ugnot", 150)))
-		Haggle(cross(cur), 1, 100, 10)
+		Haggle(cross(cur), 1, 100, 10, "steady")
 	})
 	testing.SetRealm(testing.NewUserRealm(buyer))
 	mustPanic(t, "no coins", func() {
 		testing.SetOriginSend(chain.Coins{})
-		Haggle(cross(cur), 1, 100, 10)
+		Haggle(cross(cur), 1, 100, 10, "steady")
 	})
 	mustPanic(t, "wrong listing", func() {
 		testing.SetOriginSend(chain.NewCoins(chain.NewCoin("ugnot", 150)))
-		Haggle(cross(cur), 9, 100, 10)
+		Haggle(cross(cur), 9, 100, 10, "steady")
 	})
 	mustPanic(t, "cancel by buyer", func() { Cancel(cross(cur), 1) })
 }
@@ -129,7 +130,7 @@ func TestPagingAndTryCap(cur realm, t *testing.T) {
 	reset()
 	testing.SetRealm(testing.NewUserRealm(seller))
 	for i := 0; i < 25; i++ {
-		ListItem(cross(cur), "Item "+strconv.Itoa(i+1), 2000, 3000, 100)
+		ListItem(cross(cur), "Item "+strconv.Itoa(i+1), 2000, 3000, 100, "steady")
 	}
 	home := Render("")
 	if !strings.Contains(home, "**25** listings, **25** open") || !strings.Contains(home, "Item 25") ||
@@ -142,7 +143,7 @@ func TestPagingAndTryCap(cur realm, t *testing.T) {
 		testing.SetRealm(b)
 		testing.SetOriginSend(chain.NewCoins(chain.NewCoin("ugnot", 1500)))
 		testing.IssueCoins(chain.PackageAddress(pkgPath), chain.NewCoins(chain.NewCoin("ugnot", 1500)))
-		Haggle(cross(cur), 1, 1000, 100)
+		Haggle(cross(cur), 1, 1000, 100, "steady")
 	}
 	page := Render("1")
 	if !strings.Contains(page, "3 older negotiations not shown") || !strings.Contains(page, "## Negotiation 8") ||
@@ -154,21 +155,55 @@ func TestPagingAndTryCap(cur realm, t *testing.T) {
 	for i := 0; i < maxTries; i++ {
 		testing.SetOriginSend(chain.NewCoins(chain.NewCoin("ugnot", 1500)))
 		testing.IssueCoins(chain.PackageAddress(pkgPath), chain.NewCoins(chain.NewCoin("ugnot", 1500)))
-		Haggle(cross(cur), 3, 1000, 100)
+		Haggle(cross(cur), 3, 1000, 100, "steady")
 	}
 	mustPanic(t, "try cap", func() {
 		testing.SetOriginSend(chain.NewCoins(chain.NewCoin("ugnot", 1500)))
-		Haggle(cross(cur), 3, 1000, 100)
+		Haggle(cross(cur), 3, 1000, 100, "steady")
 	})
 	// that buyer can still haggle on a different listing
 	testing.SetOriginSend(chain.NewCoins(chain.NewCoin("ugnot", 2500)))
 	testing.IssueCoins(chain.PackageAddress(pkgPath), chain.NewCoins(chain.NewCoin("ugnot", 2500)))
-	if res := Haggle(cross(cur), 4, 2000, 100); !strings.HasPrefix(res, "deal at ") {
+	if res := Haggle(cross(cur), 4, 2000, 100, "steady"); !strings.HasPrefix(res, "deal at ") {
 		t.Fatalf("other listing should still work, got %q", res)
 	}
 	testing.SetRealm(testing.NewUserRealm(seller))
 	Cancel(cross(cur), 2)
 	if !strings.Contains(Render(""), "**23** open") {
 		t.Fatalf("open count should drop after cancel")
+	}
+}
+
+func TestPersonalitiesAndBoard(cur realm, t *testing.T) {
+	reset()
+	testing.SetRealm(testing.NewUserRealm(seller))
+	ListItem(cross(cur), "Old bike", 800, 1200, 100, "stubborn")
+	ListItem(cross(cur), "Old bike", 800, 1200, 100, "steady")
+	mustPanic(t, "bad style", func() { ListItem(cross(cur), "Lamp", 1, 2, 1, "sneaky") })
+
+	testing.SetRealm(testing.NewUserRealm(buyer))
+	// stubborn seller vs eager buyer:
+	// 1200/600, 1200/800, 1200/1000 (capped), 1000/1000 -> deal at 1000 in round 4
+	testing.SetOriginSend(chain.NewCoins(chain.NewCoin("ugnot", 1000)))
+	testing.IssueCoins(chain.PackageAddress(pkgPath), chain.NewCoins(chain.NewCoin("ugnot", 1000)))
+	Haggle(cross(cur), 1, 600, 100, "eager")
+	tk := listings[0].Talks[0]
+	if tk.Price != 1000 || len(tk.Rounds) != 4 {
+		t.Fatalf("want 1000 in 4 rounds, got %d\n%v", tk.Price, tk.Rounds)
+	}
+	// steady vs steady: deal at 900 in round 4, a better bargain (25% off)
+	testing.SetOriginSend(chain.NewCoins(chain.NewCoin("ugnot", 1000)))
+	testing.IssueCoins(chain.PackageAddress(pkgPath), chain.NewCoins(chain.NewCoin("ugnot", 1000)))
+	Haggle(cross(cur), 2, 600, 100, "steady")
+	if listings[1].Talks[0].Price != 900 {
+		t.Fatalf("steady pair should deal at 900")
+	}
+	home := Render("")
+	if !strings.Contains(home, "Best bargain: [listing 2](:2), 25% below") ||
+		!strings.Contains(home, "Quickest handshake: [listing 1](:1), 4 rounds") {
+		t.Fatalf("bad tavern board:\n%s", home)
+	}
+	if !strings.Contains(Render("1"), "Grum the Stubborn") || !strings.Contains(Render("1"), "Pip the Eager") {
+		t.Fatalf("personas missing:\n%s", Render("1"))
 	}
 }

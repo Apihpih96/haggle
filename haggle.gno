@@ -29,6 +29,13 @@ const (
 	showTalks = 5                     // newest negotiations shown on a listing page
 )
 
+// Each agent has a personality: how fast it gives ground.
+const (
+	Steady   = "steady"   // one step every round
+	Stubborn = "stubborn" // holds firm for two rounds, then gives two steps a round
+	Eager    = "eager"    // two steps every round
+)
+
 type Status string
 
 const (
@@ -44,6 +51,7 @@ type Listing struct {
 	Floor      int64 // lowest price the seller accepts
 	OpeningAsk int64 // seller agent's first ask
 	AskStep    int64 // how much the seller agent drops each round
+	Style      string
 	Status     Status
 	Talks      []*Talk
 }
@@ -53,6 +61,7 @@ type Talk struct {
 	Ceiling    int64 // highest price the buyer pays (locked in escrow)
 	OpeningBid int64
 	BidStep    int64
+	Style      string
 	Rounds     []string
 	Deal       bool
 	Price      int64
@@ -66,11 +75,17 @@ var (
 	openCount   int
 	dealCount   int
 	tradeVolume int64
+	// the Tavern Board: best bargain and quickest handshake so far
+	bestCut    int64 // percent below the opening ask
+	bestCutID  int
+	fastRounds int
+	fastID     int
 )
 
 // ListItem puts an item up for haggling. Prices are in ugnot
-// (1 GNOT = 1,000,000 ugnot). Returns the listing ID.
-func ListItem(cur realm, item string, floor, openingAsk, askStep int64) int {
+// (1 GNOT = 1,000,000 ugnot). style picks the seller agent's
+// personality: "steady", "stubborn" or "eager". Returns the listing ID.
+func ListItem(cur realm, item string, floor, openingAsk, askStep int64, style string) int {
 	item = strings.TrimSpace(item)
 	if item == "" || len(item) > 80 {
 		panic("item name must be 1-80 characters")
@@ -87,6 +102,7 @@ func ListItem(cur realm, item string, floor, openingAsk, askStep int64) int {
 	if openingAsk < floor {
 		panic("openingAsk must be at least the floor")
 	}
+	mustStyle(style)
 	l := &Listing{
 		ID:         len(listings) + 1,
 		Item:       item,
@@ -94,6 +110,7 @@ func ListItem(cur realm, item string, floor, openingAsk, askStep int64) int {
 		Floor:      floor,
 		OpeningAsk: openingAsk,
 		AskStep:    askStep,
+		Style:      style,
 		Status:     Open,
 	}
 	listings = append(listings, l)
@@ -104,8 +121,9 @@ func ListItem(cur realm, item string, floor, openingAsk, askStep int64) int {
 
 // Haggle sends your buyer agent to negotiate for a listing.
 // Send your ceiling price with the call (-send "<ceiling>ugnot").
+// style picks your agent's personality: "steady", "stubborn" or "eager".
 // The agents negotiate right away; you get your change or a full refund.
-func Haggle(cur realm, id int, openingBid, bidStep int64) string {
+func Haggle(cur realm, id int, openingBid, bidStep int64, style string) string {
 	if !cur.Previous().IsUserCall() {
 		panic("call this directly with gnokey maketx call")
 	}
@@ -140,12 +158,14 @@ func Haggle(cur realm, id int, openingBid, bidStep int64) string {
 	if ceiling > maxAmount || bidStep > maxAmount {
 		panic("amounts too large")
 	}
+	mustStyle(style)
 
 	t := &Talk{
 		Buyer:      buyer,
 		Ceiling:    ceiling,
 		OpeningBid: openingBid,
 		BidStep:    bidStep,
+		Style:      style,
 		Height:     runtime.ChainHeight(),
 	}
 	negotiate(l, t)
@@ -158,15 +178,21 @@ func Haggle(cur realm, id int, openingBid, bidStep int64) string {
 		openCount--
 		dealCount++
 		tradeVolume += t.Price
+		if cut := (l.OpeningAsk - t.Price) * 100 / l.OpeningAsk; bestCutID == 0 || cut > bestCut {
+			bestCut, bestCutID = cut, id
+		}
+		if n := len(t.Rounds); fastID == 0 || n < fastRounds {
+			fastRounds, fastID = n, id
+		}
 		bnk.SendCoins(me, l.Seller, coins(t.Price))
 		if change := ceiling - t.Price; change > 0 {
 			bnk.SendCoins(me, buyer, coins(change))
 		}
-		chain.Emit("Deal", "id", strconv.Itoa(id), "price", fmtInt(t.Price), "hash", t.LogHash)
+		chain.Emit("Deal", "id", strconv.Itoa(id), "buyer", buyer.String(), "price", fmtInt(t.Price), "hash", t.LogHash)
 		return "deal at " + fmtInt(t.Price) + " ugnot, log hash " + t.LogHash
 	}
 	bnk.SendCoins(me, buyer, coins(ceiling))
-	chain.Emit("NoDeal", "id", strconv.Itoa(id), "hash", t.LogHash)
+	chain.Emit("NoDeal", "id", strconv.Itoa(id), "buyer", buyer.String(), "hash", t.LogHash)
 	return "no deal, full refund, log hash " + t.LogHash
 }
 
@@ -189,11 +215,11 @@ func Cancel(cur realm, id int) {
 // human's limit. They settle at the midpoint once the bid meets the ask.
 func negotiate(l *Listing, t *Talk) {
 	for r := 0; r < maxRounds; r++ {
-		ask := l.OpeningAsk - int64(r)*l.AskStep
+		ask := l.OpeningAsk - moves(l.Style, r)*l.AskStep
 		if ask < l.Floor {
 			ask = l.Floor
 		}
-		bid := t.OpeningBid + int64(r)*t.BidStep
+		bid := t.OpeningBid + moves(t.Style, r)*t.BidStep
 		if bid > t.Ceiling {
 			bid = t.Ceiling
 		}
@@ -211,6 +237,37 @@ func negotiate(l *Listing, t *Talk) {
 		t.Rounds = append(t.Rounds, "no deal after "+strconv.Itoa(maxRounds)+" rounds")
 	}
 	t.LogHash = hashLog(l.ID, t)
+}
+
+// moves says how many steps an agent has given up by round r (0-based).
+func moves(style string, r int) int64 {
+	switch style {
+	case Eager:
+		return int64(2 * r)
+	case Stubborn:
+		if r < 2 {
+			return 0
+		}
+		return int64(2 * (r - 2))
+	}
+	return int64(r)
+}
+
+func mustStyle(s string) {
+	if s != Steady && s != Stubborn && s != Eager {
+		panic("style must be steady, stubborn or eager")
+	}
+}
+
+// persona gives each personality a tavern character.
+func persona(s string) string {
+	switch s {
+	case Stubborn:
+		return "Grum the Stubborn (holds firm, then caves fast)"
+	case Eager:
+		return "Pip the Eager (gives ground quickly)"
+	}
+	return "Sam the Steady (one step at a time)"
 }
 
 func hashLog(id int, t *Talk) string {
@@ -278,6 +335,11 @@ func renderHome() string {
 	}
 	out += "**" + strconv.Itoa(len(listings)) + "** listings, **" + strconv.Itoa(openCount) + "** open, **" +
 		strconv.Itoa(dealCount) + "** deals, **" + fmtInt(tradeVolume) + "** ugnot traded\n\n"
+	if dealCount > 0 {
+		out += "## Tavern Board\n\n- Best bargain: [listing " + strconv.Itoa(bestCutID) + "](:" + strconv.Itoa(bestCutID) + "), " +
+			fmtInt(bestCut) + "% below the opening ask\n- Quickest handshake: [listing " + strconv.Itoa(fastID) + "](:" +
+			strconv.Itoa(fastID) + "), " + strconv.Itoa(fastRounds) + " rounds\n\n"
+	}
 	out += "| ID | Item | Status | Opening ask | Talks |\n|---|---|---|---|---|\n"
 	last := len(listings) - pageSize
 	if last < 0 {
@@ -298,10 +360,10 @@ func renderListing(l *Listing) string {
 	sid := strconv.Itoa(l.ID)
 	out := "# " + l.Item + "\n\n[Back to the market](:)\n\n"
 	out += "- Listing: " + sid + "\n- Seller: " + l.Seller.String() + "\n- Status: " + statusLabel(l.Status) +
-		"\n- Opening ask: " + fmtInt(l.OpeningAsk) + " ugnot, dropping " + fmtInt(l.AskStep) + " a round\n- Floor: not shown here\n"
+		"\n- Opening ask: " + fmtInt(l.OpeningAsk) + " ugnot, step " + fmtInt(l.AskStep) + "\n- Seller agent: " + persona(l.Style) + "\n- Floor: not shown here\n"
 	if l.Status == Open {
 		out += "\nTo haggle, send your ceiling with the call:\n\n```\ngnokey maketx call -pkgpath <this realm> -func Haggle -args " + sid +
-			" -args <openingBid> -args <bidStep> -send \"<ceiling>ugnot\" ...\n```\n"
+			" -args <openingBid> -args <bidStep> -args <steady|stubborn|eager> -send \"<ceiling>ugnot\" ...\n```\n"
 	}
 	if len(l.Talks) == 0 {
 		return out + "\nNo negotiations yet.\n"
@@ -315,7 +377,7 @@ func renderListing(l *Listing) string {
 	}
 	for i := first; i < len(l.Talks); i++ {
 		t := l.Talks[i]
-		out += "\n## Negotiation " + strconv.Itoa(i+1) + "\n\nBuyer " + t.Buyer.String() + " at block " + fmtInt(t.Height) + "\n\n"
+		out += "\n## Negotiation " + strconv.Itoa(i+1) + "\n\nBuyer " + t.Buyer.String() + " at block " + fmtInt(t.Height) + ", sending " + persona(t.Style) + "\n\n"
 		for _, r := range t.Rounds {
 			out += "- " + r + "\n"
 		}
