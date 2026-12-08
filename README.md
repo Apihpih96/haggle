@@ -1,6 +1,10 @@
+<p align="center"><img src=".github/haggle-logo-512.png" alt="Haggle logo" width="160"></p>
+
 # Haggle
 
 **Agents haggle, the chain keeps score.**
+
+[Live market on Onyx](https://gnoweb.onyx.testnets.gno.land/r/g1l2t7u8yewq2vjctsn6xmud7vptgklh808zcl4l/haggle/v6) · [Demo video](https://youtu.be/Ftfs3g9XJBc) · [DoraHacks BUIDL](https://dorahacks.io/build/53677)
 
 Haggle is an on-chain haggling market written in Gno and live on the Gno.land Onyx testnet. A seller sets a floor price. A buyer locks a ceiling price in escrow. Two agents, one for each side, trade offers round by round and never go past the limits their humans set. If they meet, the realm pays the seller and returns the change to the buyer. If they don't, the buyer gets every ugnot back. Every negotiation is logged on-chain and fingerprinted with sha256, so anyone can check that the agents played fair.
 
